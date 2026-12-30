@@ -1,29 +1,31 @@
-from pocketflow import Flow, AsyncFlow
+from pocketflow import AsyncFlow
 from nodes import (
-    ChunkDocumentsNode, EmbedChunksNode, CreateVectorDBNode,
-    EmbedQueryNode, SearchNode, GenerateAnswerNode, AsyncGenerateAnswerNode
+    SentenceBasedChunkNode,
+    FinalChunkingNode,
+    EmbedChunksNode,
+    CreateVectorDBNode,
+    EmbedQueryNode,
+    SearchNode,
+    RerankingNode,
+    AsyncGenerateAnswerNode,
 )
 
 
 def vector_flow():
-    chunk_docs = ChunkDocumentsNode()
+    senttenc_chunk = SentenceBasedChunkNode()
+    final_chunk = FinalChunkingNode()
     embed = EmbedChunksNode()
     vdb = CreateVectorDBNode()
-    chunk_docs >> embed >> vdb
-    return Flow(start=chunk_docs)
+    senttenc_chunk >> final_chunk >> embed >> vdb
 
-
-def query_flow():
-    embed = EmbedQueryNode()
-    search = SearchNode()
-    answer = GenerateAnswerNode()
-    embed >> search >> answer
-    return Flow(start=embed)
+    return AsyncFlow(start=senttenc_chunk)
 
 
 def async_query_flow():
     embed = EmbedQueryNode()
     search = SearchNode()
+    ranking = RerankingNode()
     answer = AsyncGenerateAnswerNode()
-    embed >> search >> answer
+    embed >> search >> ranking >> answer
+
     return AsyncFlow(start=embed)

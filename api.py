@@ -1,7 +1,4 @@
-import os
-import shutil
-import asyncio
-import json
+import os, shutil, asyncio, json
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, UploadFile, File
@@ -11,40 +8,15 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from flow import vector_flow, async_query_flow
-from nodes import chroma_client, collection
+from nodes import chroma_client
 from utils import extract_text_from_pdf
 
-shared = {
-    "texts": {},
-    "chunks": [],
-    "embeddings": [],
-    "query": "",
-    "query_embedding": None,
-    "retrieved_document": [],
-    "queue": "",
-    "collection_del_status": False
-}
+from main import DOC_STORE_DIR, shared, ensure_ingested
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Ingest existing files on startup if DB is empty"""
-    os.makedirs("data", exist_ok=True)
-    os.makedirs("static", exist_ok=True)
-
-    if os.listdir("data") and collection.count() == 0:
-
-        for filename in os.listdir("data"):
-            filepath = os.path.join("data", filename)
-            if filename.endswith(".txt"):
-                with open(filepath, "r", encoding="utf-8") as f:
-                    shared["texts"][filename] = f.read()
-            elif filename.endswith(".pdf"):
-                shared["texts"][filename] = extract_text_from_pdf(filepath)
-
-        if shared["texts"]:
-            vector_flow().run(shared)
-            print(f"✅ Startup ingestion: {len(shared['chunks'])} chunks")
+    await ensure_ingested()
     yield
 
 
@@ -59,20 +31,6 @@ class Query(BaseModel):
     question: str
 
 
-@app.post("/chat")
-async def chat(query: Query):
-    """Non-streaming JSON endpoint"""
-    from flow import query_flow
-
-    shared["query"] = query.question
-
-    query_flow().run(shared)
-    return {
-        "answer": shared.get("generated_answer"),
-        "sources": shared.get("sources", []),
-    }
-
-
 @app.post("/chat/stream")
 async def chat_stream(query: Query):
     """SSE streaming endpoint"""
@@ -85,10 +43,13 @@ async def chat_stream(query: Query):
 
     async def event_generator():
         while True:
-            token = await q.get()
-            if token is None:
+            item = await q.get()
+            if item is None:
                 break
-            yield f"data: {json.dumps({'token': token})}\n\n"
+            if item["type"] == "token":
+                yield f"data: {json.dumps({'token': item['data']})}\n\n"
+            elif item["type"] == "error":
+                yield f"data: {json.dumps({'error': item['data'], 'done': True})}\n\n"
 
         yield f"data: {json.dumps({'sources': shared.get('sources', []), 'done': True})}\n\n"
 
@@ -107,7 +68,7 @@ def clear_db():
         except Exception as e:
             # Optional: Ignore if the collection doesn't exist yet
             print(f"Error DB Del : {e}")
-            results.append({"error": 'No data exiest in database'})
+            results.append({"error": "No data exiest in database"})
             pass
 
         # 2. Safely remove the local 'data' folder (or file if it's a file)
@@ -124,7 +85,6 @@ def clear_db():
         # Catch any unexpected errors and return a clean HTTP 500 response
         results.append({"error": str(e)})
 
-
     return {"results": results}
 
 
@@ -132,7 +92,7 @@ def clear_db():
 async def upload(files: list[UploadFile] = File(...)):
     """Upload multiple PDF or TXT files and index them."""
 
-    os.makedirs("data", exist_ok=True)
+    os.makedirs(DOC_STORE_DIR, exist_ok=True)
 
     results = []
 
@@ -174,7 +134,8 @@ async def upload(files: list[UploadFile] = File(...)):
             shared["texts"][filename] = text
 
             if shared["texts"]:
-                vector_flow().run(shared)
+                await vector_flow().run_async(shared)
+
                 print(f"✅ Upload ingestion: {len(shared['chunks'])} chunks")
 
             results.append({"filename": filename, "chunks": len(shared["chunks"])})
