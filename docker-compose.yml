@@ -34,7 +34,29 @@ services:
       - "11434:11434"
     volumes:
       - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
     restart: unless-stopped
+  ollama-model-install:
+    image: ollama/ollama:latest
+    container_name: model-install
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command: |
+        echo "Downloading Ollama model..."
+        ollama pull mxbai-embed-large:latest
+        ollama pull saihantaki/bge-reranker-v2-gemma
+        echo "Model downloaded successfully!"
+    volumes:
+      - ollama_data:/root/.ollama
 
 volumes:
   chroma_data:
