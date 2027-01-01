@@ -1,16 +1,16 @@
-import os, asyncio
+import os, asyncio, sys
 from flow import vector_flow, async_query_flow
 from utils import extract_text_from_pdf
-from nodes import collection
+from nodes import collection_count
 
-DOC_STORE_DIR = "data"
+DOC_STORE_DIR = os.getenv("DOC_STORE_DIR")
 
 shared = {
     "texts": {},
     "chunks": [],
     "embeddings": [],
     "query": "",
-    "queue": "",
+    "queue": None,
     "query_embedding": None,
     "retrieved_document": [],
     "sources": [],
@@ -21,7 +21,8 @@ shared = {
 
 async def ensure_ingested():
     os.makedirs(DOC_STORE_DIR, exist_ok=True)
-    if collection.count() == 0:
+    next_call = False
+    if collection_count == 0:
         for filename in os.listdir(DOC_STORE_DIR):
             filepath = os.path.join(DOC_STORE_DIR, filename)
             if filename.endswith(".txt"):
@@ -32,7 +33,15 @@ async def ensure_ingested():
 
         if shared["texts"]:
             await vector_flow().run_async(shared)
-            print(f"✅ Ingested {len(shared['chunks'])} chunks")
+            next_call = True
+        else:
+            print(f"\n{' ERROR '.center(60,'=')}")
+            print(
+                f"Unable to insert data into the vector database.\nPlease place your documents in the '{DOC_STORE_DIR}' directory first.\nOnly .txt and .pdf files are supported."
+            )
+            print("=" * 60)
+
+    return next_call
 
 
 async def ask_question(question):
@@ -66,7 +75,9 @@ async def ask_question(question):
 
 
 if __name__ == "__main__":
-    asyncio.run(ensure_ingested())
+    result = asyncio.run(ensure_ingested())
+    if not result:
+        sys.exit(1)
 
     while True:
         query = input("\n🧑 Question (type 'q' to terminate): ")

@@ -112,7 +112,7 @@
             cursor: not-allowed;
         }
 
-        #uploadStatus {
+        .msg-div {
             margin-top: 10px;
             font-size: 14px;
             min-height: 20px;
@@ -213,12 +213,6 @@
             width: 100%;
         }
 
-        #clearStatus {
-            margin-top: 10px;
-            font-size: 14px;
-            min-height: 20px;
-        }
-
         .text-right {
             text-align: right;
             width: 100%;
@@ -244,6 +238,57 @@
             text-decoration: none;
             /* Removes underline on hover, or vice-versa */
         }
+
+        /* progress bar */
+        .progress-container {
+            margin: 20px 0;
+        }
+
+        .progress-bar {
+            width: 100%;
+            height: 8px;
+            background: #f3f4f6;
+            border-radius: 10px;
+            overflow: hidden;
+            margin-bottom: 20px;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #667eea, #764ba2);
+            border-radius: 10px;
+            width: 0%;
+            transition: width 0.5s ease;
+            position: relative;
+        }
+
+        .progress-fill::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3), transparent);
+            animation: shimmer 2s infinite;
+        }
+
+        .current-status {
+            color: #6b7280;
+            font-size: 1rem;
+            font-weight: 500;
+            margin-bottom: 10px;
+        }
+
+        @keyframes loading-loop {
+            0% {
+                transform: translateX(-100%);
+            }
+
+            100% {
+                transform: translateX(260%);
+            }
+        }
     </style>
 </head>
 
@@ -254,11 +299,10 @@
             <p class="subtitle">Ask questions and get answers grounded in your documents.</p>
         </header>
         <div class="widget-wrapper">
-            <div class="button-container">
+            <div class="button-container" id="sud">
                 <button id="show_upload" class="common_button" onclick="showUpload(true)">Show Upload</button>
                 <button id="clear_db" class="common_button" onclick="clearDB()">Clear Data</button>
             </div>
-            <div id="clearStatus"></div>
         </div>
 
         <div class="upload-card">
@@ -270,7 +314,9 @@
                 <input type="file" id="fileInput" accept=".txt,.pdf" multiple>
                 <button id="uploadBtn" class="common_button" onclick="uploadFile()">Upload</button>
             </div>
-            <div id="uploadStatus"></div>
+            <div class="progress-container" id="progressContainer">
+
+            </div>
         </div>
 
         <div class="chat-card">
@@ -286,10 +332,34 @@
     <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
 
     <script>
+        window.onload = async function () {
+            try {
+                const response = await fetch("/check-data");
+                const data = await response.json();
+
+                if (data.msg != null) {
+                    showUpload(true)
+                    const pc = document.getElementById('progressContainer');
+
+                    const msgDiv = document.createElement('div');
+                    if (pc.nextElementSibling !== msgDiv) {
+                        pc.after(msgDiv);
+                    }
+
+                    msgDiv.textContent = data.msg;
+                    msgDiv.className = 'msg-div error';
+                    
+                }
+
+            } catch (error) {
+                console.log(error);
+            }
+        };
+
         function showUpload(status) {
+            const sud = document.getElementById('sud')
+            const pc = document.getElementById('progressContainer');
             const input = document.getElementById('fileInput');
-            const uploadStatus = document.getElementById('uploadStatus');
-            const clearStatus = document.getElementById('clearStatus');
 
             const navigetBox = document.querySelectorAll(".widget-wrapper");
             const uploadCard = document.querySelectorAll('.upload-card');
@@ -300,23 +370,26 @@
                 el.style.display = status === true ? "none" : "flex";
             });
 
-            uploadStatus.textContent = '';
-            uploadStatus.className = '';
-            clearStatus.textContent = '';
-            clearStatus.className = '';
+            pc.replaceChildren();
+            pc.nextElementSibling?.remove();
+            sud.nextElementSibling?.remove();
             input.value = '';
         }
 
         async function clearDB() {
-            const clearStatus = document.getElementById('clearStatus');
+            const sud = document.getElementById('sud')
             const show_up_btn = document.getElementById('show_upload');
             const clear_btn = document.getElementById('clear_db');
+
+            const msgDiv = document.createElement('div')
+
+            sud.after(msgDiv);
 
             show_up_btn.disabled = true;
             clear_btn.disabled = true;
 
-            clearStatus.textContent = 'Clear data...';
-            clearStatus.className = '';
+            msgDiv.textContent = 'Clear data...';
+            msgDiv.className = 'msg-div';
 
             try {
                 const res = await fetch('/db-clear', { method: 'DELETE' });
@@ -332,29 +405,26 @@
                 const success = results.filter(r => !r.error);
                 const failed = results.filter(r => r.error);
 
-                console.log('Success : ', success);
-                console.log('Faild : ', failed);
-
-
-                clearStatus.innerHTML = `
-            ${success.length ? `
-                <div class="success">
-                    ${success.map(f => `${f.msg}`).join('<br><br>')}
-                </div>
-            ` : ''}
-            ${failed.length ? `
-                <div class="error">
-                    ${failed.map(f => `${f.error}`).join('<br><br>')}
-                </div>
-            ` : ''}`;
+                msgDiv.innerHTML = `${success.length ? `
+                    <div class="success">
+                        ${success.map(f => `${f.msg}`).join('<br>')}
+                    </div>` : ''}
+                ${failed.length ? `
+                    <div class="error">
+                        ${failed.map(f => `${f.error}`).join('<br>')}
+                    </div>` : ''}`;
 
             } catch (e) {
-                clearStatus.textContent = e.message || 'Clear process failed';
-                clearStatus.className = 'error';
+                msgDiv.textContent = e.message || 'Clear process failed';
+                msgDiv.className = 'msg-div error';
             } finally {
                 show_up_btn.disabled = false;
                 clear_btn.disabled = false;
             }
+
+            setTimeout(() => {
+                sud.nextElementSibling?.remove();
+            }, 5000);
         }
 
         async function send() {
@@ -421,13 +491,32 @@
             const input = document.getElementById('fileInput');
             const btn = document.getElementById('uploadBtn');
             const back_btn = document.getElementById('back_btn');
-            const uploadStatus = document.getElementById('uploadStatus');
+
+            const pc = document.getElementById('progressContainer');
+            pc.nextElementSibling?.remove();
+
+            const msgDiv = document.createElement('div');
+            if (pc.nextElementSibling !== msgDiv) {
+                pc.after(msgDiv);
+            }
 
             if (!input.files.length) {
-                uploadStatus.textContent = 'Select at least one file';
-                uploadStatus.className = 'error';
+                msgDiv.textContent = 'Select at least one file';
+                msgDiv.className = 'msg-div error';
+                setTimeout(() => {
+                    pc.nextElementSibling?.remove();
+                }, 5000);
                 return;
             }
+
+            const statusDiv = document.createElement('div');
+            statusDiv.className = 'current-status';
+            pc.appendChild(statusDiv);
+
+            const progressDiv = document.createElement('div');
+            progressDiv.className = 'progress-bar';
+            progressDiv.innerHTML = '<div class="progress-fill" id="progressFill"></div>';
+            pc.appendChild(progressDiv);
 
             const form = new FormData();
 
@@ -437,8 +526,7 @@
 
             btn.disabled = true;
             back_btn.disabled = true;
-            uploadStatus.textContent = 'Uploading files...';
-            uploadStatus.className = '';
+            statusDiv.textContent = 'Uploading initiated...';
 
             try {
                 const res = await fetch('/upload', {
@@ -446,38 +534,61 @@
                     body: form
                 });
 
-                const data = await res.json();
+                const reader = res.body.getReader();
+                const decoder = new TextDecoder();
 
-                if (!res.ok) {
-                    throw new Error(data.detail || 'Upload failed');
-                }
+                while (true) {
+                    const { done, value } = await reader.read();
 
-                const results = data.results || [];
+                    if (done) break;
 
-                const successful = results.filter(r => !r.error);
-                const failed = results.filter(r => r.error);
+                    const lines = decoder.decode(value).split('\n');
+                    for (const line of lines) {
+                        if (!line.startsWith('data: ')) continue;
+                        const data = JSON.parse(line.slice(6));
 
-                uploadStatus.innerHTML = `
-            <div class="success">
-                ✅ ${successful.length} file(s) indexed successfully.
-                Total chunks: ${successful.reduce((sum, f) => sum + f.chunks, 0)}
-            </div>
-            ${failed.length ? `
-                <div class="error">
-                    ${failed.map(f => `${f.filename}: ${f.error}`).join('<br><br>')}
-                </div>
-            ` : ''}`;
+                        if (data.error) {
+                            err += data.error + "\n";
+                            msgDiv.textContent = err
+                            msgDiv.className = 'msg-div error';
+                        }
 
-                if (successful.length) {
-                    input.value = '';
+                        if (data.percentage) {
+                            document.getElementById('progressFill').style.animation = '';
+                            document.getElementById('progressFill').style.width = `${data.percentage}%`;
+                        }
+
+                        if (data.status) {
+                            statusDiv.style.whiteSpace = 'pre-line';
+                            statusDiv.textContent = data.status
+                            document.getElementById('progressFill').style.width = `40%`;
+                            document.getElementById('progressFill').style.animation = `loading-loop 1.5s infinite ease-in-out`;
+                        }
+
+                        if (data.complete) {
+                            msgDiv.className = "msg-div success";
+                            msgDiv.textContent = data.complete
+                        }
+
+                    }
                 }
 
             } catch (e) {
-                uploadStatus.textContent = e.message || 'Upload failed';
-                uploadStatus.className = 'error';
+                msgDiv.textContent = e.message || 'Upload failed';
+                msgDiv.className = 'msg-div error';
             } finally {
+                input.value = '';
                 btn.disabled = false;
                 back_btn.disabled = false;
+                setTimeout(() => {
+                    pc.nextElementSibling?.remove();
+                    pc.removeChild(statusDiv)
+                    pc.removeChild(progressDiv)
+                    setTimeout(() => {
+                        showUpload(false)
+                    }, 5000);
+                }, 7000);
+                
             }
         }
 

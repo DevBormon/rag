@@ -1,4 +1,4 @@
-import chromadb, os, nltk, re
+import chromadb, os, nltk, re, asyncio
 from pocketflow import Node, BatchNode, AsyncNode, AsyncBatchNode
 from sklearn.metrics.pairwise import cosine_similarity
 
@@ -22,32 +22,6 @@ def download_punkt_tab():
         print("punkt_tab downloaded successfully.\n")
 
 
-def build_correction_prompt(errors, previous_output, original_prompt):
-    err = "\n".join(errors)
-
-    return f"""
-    Your previous response failed validation.
-
-    Original instructions:
-    {original_prompt}
-
-    Previous output:
-    {previous_output}
-
-    Validation errors:
-    {err}
-
-    Correct the previous output.
-
-    Requirements:
-    1. Fix all YAML syntax and validation errors.
-    2. Preserve previously extracted information.
-    3. Do not invent missing information.
-    4. Follow the original YAML schema.
-    5. Return only valid YAML.
-    """
-
-
 # ChromaDB client
 chroma_client = chromadb.HttpClient(
     host=os.environ.get("CHROMA_HOST"), port=os.environ.get("CHROMA_PORT")
@@ -55,6 +29,8 @@ chroma_client = chromadb.HttpClient(
 collection = chroma_client.get_or_create_collection(
     name="rag_docs", metadata={"hnsw:space": "cosine"}
 )
+
+collection_count = collection.count()
 
 
 class SentenceBasedChunkNode(BatchNode):
@@ -180,13 +156,12 @@ class EmbedChunksNode(BatchNode):
         return "default"
 
 
-class CreateVectorDBNode(Node):
-    def prep(self, shared):
-        print(f"DEL : {shared["collection_del_status"]}")
-        return shared["collection_del_status"], shared["embeddings"]
+class CreateVectorDBNode(AsyncNode):
+    async def prep_async(self, shared):
+        return shared["collection_del_status"], shared["embeddings"], shared["queue"]
 
-    def exec(self, prep_res):
-        collection_del_status, embeddings = prep_res
+    async def exec_async(self, prep_res):
+        collection_del_status, embeddings, q = prep_res
         if collection_del_status:
             global collection
             collection = chroma_client.get_or_create_collection(
@@ -194,7 +169,9 @@ class CreateVectorDBNode(Node):
             )
             collection_del_status = False
 
-        print(f"Total documents in collection: {collection.count()}")
+        total_chunks = len(embeddings)
+        total = 0
+
         for item in embeddings:
             collection.add(
                 ids=[item["id"]],
@@ -202,16 +179,45 @@ class CreateVectorDBNode(Node):
                 documents=[item["chunk"]["text"]],
                 embeddings=[item["embedding"]],
             )
+
+            total += 1
+            percentage = (total / total_chunks) * 100
+            if q:
+                await q.put({"type": "percentage", "data": f"{percentage:.0f}"})
+
+        if q:
+            await q.put(
+                {
+                    "type": "complete",
+                    "data": f"✅ Added {total_chunks} chunks to vector DB",
+                }
+            )
+
         return collection_del_status
 
-    def exec_fallback(self, prep_res, exc):
-        print(f"Error Vector DB entry : {exc}")
-        # Provide a simple fallback instead of crashing
+    async def exec_fallback_async(self, prep_res, exc):
+        q = prep_res[2]
+        import traceback
+
+        print(f"\n{' EXEC FALLBACK '.center(46,'=')}")
+        print(f"Exception Type: {type(exc).__name__}")
+        print(f"Exception Message: {exc}")
+        traceback.print_exception(type(exc), exc, exc.__traceback__)
+
+        print("=" * 46 + "\n")
+
+        if q:
+            await q.put({"type": "error", "data": str(exc)})
+        
         raise exc
 
-    def post(self, shared, prep_res, exec_res):
-        shared["collection_del_status"] = exec_res
-        print(f"✅ Added {len(shared['embeddings'])} chunks to vector DB")
+    async def post_async(self, shared, prep_res, exec_res):
+        if not isinstance(exec_res, Exception):
+            q = prep_res[2]
+            shared["collection_del_status"] = exec_res
+            if q:
+                await q.put(None)
+            print(f"✅ Added {len(shared['embeddings'])} chunks to vector DB")
         return "default"
 
 
@@ -285,14 +291,16 @@ class RerankingNode(AsyncBatchNode):
             c["doc"] for c in chunks if c["score"] >= 0.90
         )
         # shared["retrieved_document"].append(chunks[:3]["doc"])
-        
+
         if shared.get("store_relevant_chunks", False):
             import time
 
             dir = "QA"
             os.makedirs(dir, exist_ok=True)
             with open(
-                os.path.join(dir, f"chunk_{int(time.time())}.txt"), "w", encoding="utf-8"
+                os.path.join(dir, f"chunk_{int(time.time())}.txt"),
+                "w",
+                encoding="utf-8",
             ) as f:
                 f.write(f"Question: {shared['query']}\n\n")
                 for i, d in enumerate(shared["retrieved_document"]):
