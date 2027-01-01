@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from flow import vector_flow, async_query_flow
-from nodes import chroma_client, collection_count
+from nodes import chroma_client, collection_count, chroma_error
 from utils import extract_text_from_pdf
 from main import DOC_STORE_DIR, shared
 
@@ -186,7 +186,9 @@ async def upload(files: list[UploadFile] = File(...)):
 @app.get("/check-data")
 async def check_data():
     resposn = {"msg": None}
-    if collection_count == 0:
+    if chroma_error:
+        resposn =  {"msg": chroma_error.upper()}
+    elif collection_count == 0:
         resposn =  {"msg": "YOU HAVE TO UPLOAD DOCUMENTS FIRST"}
 
     return resposn

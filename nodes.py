@@ -6,6 +6,8 @@ from utils import call_llm_async, get_embedding, rerank_score
 
 NLTK_DIR = "/var/www/rag/.venv/nltk_data"
 
+chroma_error = None
+
 
 def download_punkt_tab():
     try:
@@ -20,17 +22,36 @@ def download_punkt_tab():
         nltk.data.path.append(NLTK_DIR)
 
         print("punkt_tab downloaded successfully.\n")
+    
+try:
+    # Initialize ChromaDB client
+    chroma_client = chromadb.HttpClient(
+        host=os.environ.get("CHROMA_HOST"),
+        port=int(os.environ.get("CHROMA_PORT", 8000))
+    )
 
+    print("Successfully connected to ChromaDB")
 
-# ChromaDB client
-chroma_client = chromadb.HttpClient(
-    host=os.environ.get("CHROMA_HOST"), port=os.environ.get("CHROMA_PORT")
-)
-collection = chroma_client.get_or_create_collection(
-    name="rag_docs", metadata={"hnsw:space": "cosine"}
-)
+    # Get or create collection
+    collection = chroma_client.get_or_create_collection(
+        name="rag_docs",
+        metadata={"hnsw:space": "cosine"}
+    )
 
-collection_count = collection.count()
+    # Get collection count
+    collection_count = collection.count()
+
+    print(f"Collection initialized successfully. Documents: {collection_count}")
+    chroma_error = None
+
+except Exception as e:
+    chroma_client = None
+    collection = None
+    collection_count = 0
+    chroma_error = f"ChromaDB initialization failed: {e}"
+
+    print(chroma_error)
+
 
 
 class SentenceBasedChunkNode(BatchNode):
