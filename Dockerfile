@@ -3,6 +3,7 @@ FROM python:3.14 AS build
 WORKDIR /app
 
 ENV OLLAMA_BASE_URL=http://ollama:11434/v1/
+ENV NLTK_DATA=/app/nltk_data
 
 COPY main.py .
 COPY flow.py .
@@ -16,6 +17,9 @@ RUN useradd --create-home appuser
 
 RUN pip install --no-cache-dir --upgrade pip
 RUN pip install --no-cache-dir -r requirements.txt
+
+# Download NLTK data
+RUN python -m nltk.downloader -d /app/nltk_data punkt_tab
 
 RUN chown -R appuser:appuser /app
 

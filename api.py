@@ -161,7 +161,17 @@ async def upload(files: list[UploadFile] = File(...)):
         )
 
         if shared["texts"]:
-            await asyncio.create_task(vector_flow().run_async(shared))
+            try:
+                await asyncio.create_task(vector_flow().run_async(shared))
+            except Exception as e:
+                import traceback
+                
+                print(f"\n{' EXEC FALLBACK '.center(46,'=')}")
+                print(f"Exception Type: {type(e).__name__}")
+                print(f"Exception Message: {e}")
+                traceback.print_exception(type(e), e, e.__traceback__)
+        
+                print("=" * 46 + "\n")
         else:
             await q.put(None)
 
