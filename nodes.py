@@ -1,10 +1,13 @@
-import chromadb, os, nltk, re, asyncio
+import chromadb, os, nltk, re
 from pocketflow import Node, BatchNode, AsyncNode, AsyncBatchNode
 from sklearn.metrics.pairwise import cosine_similarity
 
 from utils import call_llm_async, get_embedding, rerank_score
 
-NLTK_DIR = "/var/www/rag/.venv/nltk_data"
+NLTK_DIR = os.getenv("NLTK_DIR")
+
+NLTK_DIR = os.getenv("NLTK_DATA", "/app/nltk_data")
+
 
 chroma_error = None
 
