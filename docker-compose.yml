@@ -50,8 +50,10 @@ services:
     environment:
       - OLLAMA_HOST=http://ollama:11434
     entrypoint: ["/bin/sh", "-c"]
-    command: |
-        echo "Downloading Ollama model..."
+    command:
+      - |
+        set -e
+        echo "Downloading Ollama models..."
         ollama pull mxbai-embed-large:latest
         ollama pull saihantaki/bge-reranker-v2-gemma
         echo "Model downloaded successfully!"
