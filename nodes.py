@@ -4,9 +4,7 @@ from sklearn.metrics.pairwise import cosine_similarity
 
 from utils import call_llm_async, get_embedding, rerank_score
 
-NLTK_DIR = os.getenv("NLTK_DIR")
-
-NLTK_DIR = os.getenv("NLTK_DATA", "/app/nltk_data")
+NLTK_DIR = os.getenv("NLTK_DIR", "/var/www/rag/.venv/nltk_data")
 
 
 chroma_error = None
@@ -29,8 +27,8 @@ def download_punkt_tab():
 try:
     # Initialize ChromaDB client
     chroma_client = chromadb.HttpClient(
-        host=os.environ.get("CHROMA_HOST"),
-        port=int(os.environ.get("CHROMA_PORT", 8000))
+        host=os.getenv("CHROMA_HOST"),
+        port=int(os.getenv("CHROMA_PORT", 8000))
     )
 
     print("Successfully connected to ChromaDB")

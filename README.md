@@ -4,7 +4,7 @@ An asynchronous retrieval-augmented generation (RAG) application for ingesting P
 
 ## Features
 
-- Ingests `.pdf` and `.txt` files from the local `data/` directory when the ChromaDB collection is empty.
+- Ingests `.pdf` and `.txt` files from the `DOC_STORE_DIR` directory when the ChromaDB collection is empty.
 - Accepts multiple PDF and TXT uploads through the API and browser interface.
 - Extracts PDF text with `pypdf`; reads TXT files as UTF-8.
 - Uses NLTK sentence tokenization and sentence embeddings to form chunks from adjacent sentences.
@@ -99,7 +99,7 @@ Streamed answer + source document IDs
 ├── requirements.txt
 ├── Dockerfile
 ├── docker-compose.yml
-├── .env.example
+├── .env.example                 
 ├── static/
 │   ├── index.html                # Browser chat and document upload interface
 │   └── favicon.ico
@@ -127,9 +127,10 @@ The Python application reads environment variables with `python-dotenv`. ChromaD
 | `GROQ_MODEL` | Chat model identifier | A model supported by the configured endpoint. |
 | `OLLAMA_BASE_URL` | Ollama OpenAI-compatible API base URL; also used to construct the reranker endpoint | `http://localhost:11434/v1` locally; `http://ollama:11434/v1` in Compose. |
 | `CHROMA_HOST` | ChromaDB hostname | `localhost` locally; `chromadb` in Compose. |
-| `CHROMA_PORT` | ChromaDB HTTP port | `8000` when connecting to the container service from another container. |
+| `CHROMA_PORT` | ChromaDB HTTP port | `7000` locally; `8000` when connecting to the container service from another container. |
+| `DOC_STORE_DIR` | Documents storage path | data - is the default directory path. |
 
-The `.env.example` file also contains `OPENROUTER_*`, `OLLAMA_API_KEY`, and `OLLAMA_MODEL` entries. The current Python code does not read those variables. The embedding and reranking model names are hard-coded in `utils.py`.
+The embedding and reranking model names are hard-coded in `utils.py`.
 
 ### Ollama models
 
@@ -138,14 +139,6 @@ The current code uses these Ollama models:
 - Embedding model: `mxbai-embed-large:latest`
 - Reranking model: `saihantaki/bge-reranker-v2-gemma`
 
-Pull both models into the Ollama instance used by the application:
-
-```bash
-ollama pull mxbai-embed-large:latest
-ollama pull saihantaki/bge-reranker-v2-gemma
-```
-
-For the Compose deployment, run the equivalent commands inside the running Ollama container. The supplied Compose file starts Ollama but does not automatically pull either model.
 
 ## Run locally
 
@@ -163,16 +156,26 @@ For the Compose deployment, run the equivalent commands inside the running Ollam
    pip install -r requirements.txt
    ```
 
-3. Copy `.env.example` to `.env`. Set `GROQ_BASE_URL`, `GROQ_API_KEY`, `GROQ_MODEL`, `OLLAMA_BASE_URL`, `CHROMA_HOST`, and `CHROMA_PORT` for services reachable from the local Python process.
-4. Start ChromaDB and Ollama separately, and make sure both Ollama models above are available.
-5. Put `.pdf` and `.txt` documents in the `data/` directory.
+3. Copy `.env.example` to `.env`. Set `GROQ_BASE_URL`, `GROQ_API_KEY`, `GROQ_MODEL`, `OLLAMA_BASE_URL`, `CHROMA_HOST`, `CHROMA_PORT`, and `DOC_STORE_DIR` for services reachable from the local Python process.
+   **Note** Make sure to maintain `CHROMA_HOST=localhost` and `CHROMA_PORT=7000`.
+
+4. Start ChromaDB and Ollama, and make sure both of the Ollama models mentioned above are available.
+
+   **Note:** The models will be downloaded and installed automatically, but this may take some time depending on your internet speed.
+
+   ```bash
+   docker compose up chromadb ollama-model-install -d
+   ```
+   
+5. Put `.pdf` and `.txt` documents in the `DOC_STORE_DIR` directory.
+
 6. Start the command-line application:
 
    ```bash
    python main.py
    ```
 
-The CLI calls `ensure_ingested()` before accepting questions. It ingests files from `data/` only when the ChromaDB collection count is zero. Enter `q`, `quit`, or `exit` to leave the interactive prompt.
+   The CLI calls `ensure_ingested()` before accepting questions. It ingests files from `DOC_STORE_DIR` only when the ChromaDB collection count is zero. Enter `q`, `quit`, or `exit` to leave the interactive prompt.
 
 ## Run with Docker Compose
 
@@ -182,61 +185,48 @@ The Compose file defines three services:
 - `chromadb`: built from the `croma` target in `Dockerfile`, mapped to host port `7000` and container port `8000`; persists data in the `chroma_data` named volume.
 - `ollama`: `ollama/ollama:latest`, mapped to port `11434`; persists model data in the `ollama_data` named volume.
 
-The Compose file refers to `.env.docker`, but that file is not included in this repository. Create it before running Compose. For example:
+1. Copy `.env.example` to `.env.docker`. Set `GROQ_BASE_URL`, `GROQ_API_KEY`, `GROQ_MODEL`, `OLLAMA_BASE_URL`, `CHROMA_HOST`, `CHROMA_PORT`, and `DOC_STORE_DIR` before running Compose.
 
-```dotenv
-GROQ_BASE_URL=<your Groq-compatible API base URL>
-GROQ_API_KEY=<your API key>
-GROQ_MODEL=<your chat model>
-OLLAMA_BASE_URL=http://ollama:11434/v1
-CHROMA_HOST=chromadb
-CHROMA_PORT=8000
-```
+   **Note** Make sure to maintain `CHROMA_HOST=chromadb` and `CHROMA_PORT=8000`.
 
-The `app` service uses a prebuilt image; it does not build the current checkout. To build this source into the image tag referenced by Compose, then start the services:
+   For example:
 
-```bash
-docker build --target build -t devbormon/rag:1.0.0 .
-docker compose up -d
-```
+   ```dotenv
+   GROQ_BASE_URL=<your Groq-compatible API base URL>
+   GROQ_API_KEY=<your API key>
+   GROQ_MODEL=<your chat model>
+   CHROMA_HOST=chromadb
+   CHROMA_PORT=8000
+   DOC_STORE_DIR="data"
+   ```
 
-Pull the models into the Ollama container:
+2. Start the application, and make sure both of the Ollama models mentioned above are available.
 
-```bash
-docker exec -it ollama ollama pull mxbai-embed-large:latest
-docker exec -it ollama ollama pull saihantaki/bge-reranker-v2-gemma
-```
+   **Note:** The models will be downloaded and installed automatically, but this may take some time depending on your internet speed.
 
-Open [http://localhost:8080](http://localhost:8080).
+   ```bash
+   docker compose up chromadb ollama-model-install -d
+   ```
 
-**Persistence note:** the supplied Compose file mounts persistent volumes for ChromaDB and Ollama, but does not mount the application's `data/` directory. Files uploaded into the app container are therefore not configured to survive container replacement.
+   The `app` service uses a prebuilt image `devbormon/rag:1.0.0`; it does not build the current checkout.
+
+3. **Open [http://localhost:8080](http://localhost:8080)**
+
+   **Persistence note:** the supplied Compose file mounts persistent volumes for ChromaDB and Ollama, but does not mount the application's `DOC_STORE_DIR` directory.
+
 
 ## HTTP API
 
-The FastAPI application runs on port `8080` in the supplied Docker image.
+The application runs on port `8080`.
+
 
 | Method | Endpoint | Behavior |
 |---|---|---|
-| `POST` | `/chat/stream` | Accepts JSON `{"question":"..."}` and returns Server-Sent Events containing answer tokens, followed by a final event with source IDs and `done: true`. |
+| `POST` | `/chat/stream` | Accepts JSON `{"question":"..."}` and returns Server-Sent Events containing answer tokens. |
 | `POST` | `/upload` | Accepts multipart field `files` with one or more `.pdf` or `.txt` files; extracts text and runs the ingestion flow. |
-| `DELETE` | `/db-clear` | Attempts to delete the `rag_docs` collection and removes files directly inside the local `data/` directory. |
+| `DELETE` | `/db-clear` | Attempts to delete the `rag_docs` collection and removes files directly inside the local `DOC_STORE_DIR` directory. |
 | `GET` | `/` | Serves the static browser interface. |
 
-Example streamed question:
-
-```bash
-curl -N -X POST http://localhost:8080/chat/stream \
-  -H "Content-Type: application/json" \
-  -d '{"question":"What does the document say about ...?"}'
-```
-
-Example upload:
-
-```bash
-curl -X POST http://localhost:8080/upload \
-  -F "files=@./data/example.pdf" \
-  -F "files=@./data/notes.txt"
-```
 
 ## Retrieval and answer-generation details
 
@@ -254,25 +244,8 @@ The thresholds and retrieval count are constants in `nodes.py`: `0.80` for adjac
 
 The reranking helper also expects particular token labels (`<unused0>` and `<unused1>`) in the Ollama response's `logprobs` data. This makes the reranking implementation dependent on the selected model's response format.
 
-## CI
+## Storing Questions, Answers, and Retrieved Chunks in Text Files
 
-`.github/workflows/python-test.yml` runs on pushes to `master`, pull requests targeting `master`, and tag pushes. It installs dependencies, runs Flake8 checks, and runs `pytest -q --maxfail=1`. For tag pushes, it logs in to Docker Hub and builds/pushes `devbormon/rag:<tag>`.
+If you want to store the questions and the final retrieved chunks in text files, set shared["store_relevant_chunks"] to True in main.py.
 
-## Operational and security considerations
-
-- `api.py` configures CORS to allow all origins, methods, and headers. Restrict this for deployment beyond local development.
-- The current API has no authentication or authorization. Protect chat, upload, and database-clear endpoints before exposing the service publicly.
-- ChromaDB and Ollama ports are published to the host by the supplied Compose file. Review network exposure and access controls for the deployment environment.
-- API and CLI flows pass data through a module-level shared dictionary. The API also assigns each request's question and queue to that shared object; concurrent requests may interfere with one another.
-- Add substantive automated tests before treating the current CI test step as validation of application behavior.
-'''
-
-out='/mnt/data/rag-dev-with-new-readme.zip'
-with zipfile.ZipFile('/mnt/data/rag-dev.zip','r') as zin, zipfile.ZipFile(out,'w',compression=zipfile.ZIP_DEFLATED) as zout:
-    for info in zin.infolist():
-        if info.is_dir():
-            zout.writestr(info,b'')
-        elif info.filename == 'rag-dev/README.md':
-            zout.writestr(info,readme.encode('utf-8'))
-        else:
-            zout.writestr(info,zin.read(info.filename))
+This will automatically create a QA folder inside your application directory and save the data as text files. A separate text file will be created for each question, along with its corresponding retrieved document chunks.
