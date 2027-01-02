@@ -18,55 +18,40 @@ An asynchronous retrieval-augmented generation (RAG) application for ingesting P
 
 ### Document ingestion
 
-```text
-PDF/TXT files
-    |
-    v
-Text extraction (pypdf / UTF-8)
-    |
-    v
-SentenceBasedChunkNode
-  - NLTK sentence tokenization
-  - embedding for each sentence
-    |
-    v
-FinalChunkingNode
-  - adjacent-sentence cosine similarity
-  - reranker for low-similarity pairs
-  - merge sentences into chunks
-    |
-    v
-EmbedChunksNode
-    |
-    v
-CreateVectorDBNode
-    |
-    v
-ChromaDB collection: rag_docs
+```mermaid
+
+flowchart TB
+   A0[PDF/TXT files]
+   A1[SentenceBasedChunkNode]
+   A2[FinalChunkingNode]
+   A3[EmbedChunksNode]
+   A4[CreateVectorDBNode]
+   A5[(ChromaDB collection: rag_docs)]
+   A0 -- "Text extraction (pypdf / UTF-8)" --> A1
+   A1 -- "NLTK sentence tokenization<br/>Embedding each sentences" --> A2
+   A2 -- "Adjacent-sentence cosine similarity<br/>Reranker for low-similarity pairs<br/>Merge sentences into chunks" --> A3
+   A3 --> A4
+   A4 --> A5
+
 ```
 
 ### Question answering
 
-```text
-Question
-   |
-   v
-EmbedQueryNode
-   |
-   v
-SearchNode (up to 100 ChromaDB results)
-   |
-   v
-RerankingNode (score candidates)
-   |
-   v
-AsyncGenerateAnswerNode
-   |
-   v
-Groq-compatible chat model
-   |
-   v
-Streamed answer + source document IDs
+```mermaid
+
+flowchart LR
+   A0[Question]
+   A1[EmbedQueryNode]
+   A2["SearchNode (up to 100 ChromaDB results)"]
+   A3["RerankingNode (score candidates)"]
+   A4["AsyncGenerateAnswerNode (Groq-compatible chat model)"]
+   A5["Streamed answer + source document IDs"]
+   A0 --> A1
+   A1 --> A2
+   A2 --> A3
+   A3 --> A4
+   A4 --> A5
+
 ```
 
 `flow.py` builds both pipelines with PocketFlow `AsyncFlow`: `vector_flow()` for ingestion and `async_query_flow()` for question answering.
@@ -152,7 +137,7 @@ The current code uses these Ollama models:
 2. Install dependencies:
 
    ```bash
-   python -m pip install --upgrade pip
+   python3 -m pip install --upgrade pip
    pip install -r requirements.txt
    ```
 
@@ -172,7 +157,7 @@ The current code uses these Ollama models:
 6. Start the command-line application:
 
    ```bash
-   python main.py
+   python3 main.py
    ```
 
    The CLI calls `ensure_ingested()` before accepting questions. It ingests files from `DOC_STORE_DIR` only when the ChromaDB collection count is zero. Enter `q`, `quit`, or `exit` to leave the interactive prompt.
